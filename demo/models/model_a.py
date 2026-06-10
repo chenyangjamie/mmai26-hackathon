@@ -34,10 +34,14 @@ from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.preprocessing import StandardScaler
 
-from kale.embed.nn import FCNet
-from kale.embed.multimodal_fusion import Concat
+try:
+    from kale.embed.nn import FCNet
+    from kale.embed.multimodal_fusion import Concat
+except ModuleNotFoundError:
+    # pykale requires Python <3.13; use vendored shim on newer interpreters
+    from models.kale_compat import FCNet, Concat
 
-TARGET = "major_complication_30d"
+TARGET = "deteriorated_24h"
 
 # ── Feature groups ────────────────────────────────────────────────────────────
 
@@ -53,7 +57,8 @@ TABULAR_FEATURES = [
     "has_hypertension",
     "preop_creatinine",
     "sofa_score",
-    "has_notes",  # modality availability flag
+    "has_notes",
+    "note_risk_score_filled",  # NLP score, 0 when notes absent (MNAR-safe)
 ]
 
 FEATURES = TABULAR_FEATURES  # alias for consistency across strands
@@ -318,12 +323,19 @@ class ModelA(BaseEstimator, ClassifierMixin):
         """Approximate tabular importance from the first FCNet layer weight magnitudes."""
         if self._net is None:
             raise RuntimeError("Call fit() first.")
+        import torch.nn as nn
+        # Find the first Linear layer in the tabular encoder regardless of FCNet internals
+        first_linear = next(
+            (m for m in self._net.tab_enc.modules() if isinstance(m, nn.Linear)), None
+        )
+        if first_linear is None:
+            return pd.Series(np.ones(len(TABULAR_FEATURES)), index=TABULAR_FEATURES)
         try:
-            w_g = self._net.tab_enc.main[1].weight_g.detach()
-            w_v = self._net.tab_enc.main[1].weight_v.detach()
+            w_g = first_linear.weight_g.detach()
+            w_v = first_linear.weight_v.detach()
             w = (w_g * w_v / w_v.norm(dim=1, keepdim=True)).abs().mean(dim=0).numpy()
         except AttributeError:
-            w = self._net.tab_enc.main[1].weight.detach().abs().mean(dim=0).numpy()
+            w = first_linear.weight.detach().abs().mean(dim=0).numpy()
         return pd.Series(
             w[: len(TABULAR_FEATURES)], index=TABULAR_FEATURES
         ).sort_values(ascending=False)

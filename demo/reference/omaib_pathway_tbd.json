@@ -1,0 +1,86 @@
+{
+  "schema_version": "omaib-clinical",
+  "submission_type": "model_safety_report",
+  "strand": "clinical",
+  "hackathon": "MultimodalAI26",
+  "submitted": "",
+  "team": {
+    "name": "TBD",
+    "members": "Yang Chen, Viraj Bulugahapitiya, Sakib Ahammed, Daria Godorozha"
+  },
+  "models": [
+    {
+      "name": "MLP ",
+      "verdict": "NOT APPROVED",
+      "conditions": "",
+      "narrative": "",
+      "metrics": {
+        "auroc": 0.7176,
+        "auprc": 0.6623,
+        "brier_score": 0.2083,
+        "sensitivity": 0.6643,
+        "specificity": 0.6655,
+        "ppv": 0.5899,
+        "npv": 0.7324,
+        "f1": 0.0,
+        "threshold": 0.35,
+        "n_total": 0,
+        "n_positive": 0
+      },
+      "subgroup_gaps": {
+        "age_under_65": 0.728,
+        "age_65_to_74": 0.707,
+        "age_75_plus": 0.698
+      }
+    },
+    {
+      "name": "LightGBM",
+      "verdict": "NOT APPROVED",
+      "conditions": "",
+      "narrative": "",
+      "metrics": {
+        "auroc": 0.7369,
+        "auprc": 0.685,
+        "brier_score": 0.207,
+        "sensitivity": 0.6667,
+        "specificity": 0.7,
+        "ppv": 0.6167,
+        "npv": 0.7436,
+        "f1": 0.0,
+        "threshold": 0.4,
+        "n_total": 0,
+        "n_positive": 0
+      },
+      "subgroup_gaps": {
+        "age_under_65": 0.732,
+        "age_65_to_74": 0.73,
+        "age_75_plus": 0.76
+      }
+    },
+    {
+      "name": "Logistic Regression",
+      "verdict": "NOT APPROVED",
+      "conditions": "",
+      "narrative": "",
+      "metrics": {
+        "auroc": 0.7411,
+        "auprc": 0.6935,
+        "brier_score": 0.203,
+        "sensitivity": 0.75,
+        "specificity": 0.5914,
+        "ppv": 0.5707,
+        "npv": 0.7656,
+        "f1": 0.0,
+        "threshold": 0.4,
+        "n_total": 0,
+        "n_positive": 0
+      },
+      "subgroup_gaps": {
+        "age_under_65": 0.747,
+        "age_65_to_74": 0.734,
+        "age_75_plus": 0.734
+      }
+    }
+  ],
+  "overall_notes": ""
+}

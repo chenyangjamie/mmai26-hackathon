@@ -1,0 +1,33 @@
+{
+  "n_patients": 5000,
+  "n_columns": 182,
+  "deteriorated_24h_rate": 0.42,
+  "major_complication_30d_rate": 0.3004,
+  "target_correlation": 0.4333,
+  "missing": {
+    "blood_loss_ml_pct": 0.351,
+    "note_text_pct": 0.3164
+  },
+  "mnar_notes": {
+    "det_rate_absent": 0.531,
+    "det_rate_present": 0.3686
+  },
+  "mnar_blood_loss": {
+    "det_rate_missing": 0.498,
+    "det_rate_recorded": 0.3778
+  },
+  "subgroup_rates": {
+    "cardiac": 0.7435,
+    "orthopaedic": 0.2287,
+    "emergency": 0.6833,
+    "elective": 0.34,
+    "asa_4": 0.7485,
+    "age_75_plus": 0.4752,
+    "cardiac_emerg_no_notes": 0.8681
+  },
+  "class_imbalance": {
+    "deteriorated_24h_ratio": 1.381,
+    "major_complication_ratio": 2.329,
+    "recommendation": "class_weight=balanced sufficient for deteriorated_24h; same or SMOTE for major_complication_30d"
+  }
+}

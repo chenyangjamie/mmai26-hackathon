@@ -262,6 +262,103 @@ def clinical_translation(m: dict, prevalence: float) -> dict:
 # ── Metrics I/O ───────────────────────────────────────────────────────────────
 
 
+# ── Expected Calibration Error ────────────────────────────────────────────────
+
+
+def expected_calibration_error(
+    y_true: np.ndarray,
+    y_prob: np.ndarray,
+    n_bins: int = 10,
+) -> dict:
+    """Compute ECE — weighted mean absolute difference between confidence and accuracy.
+
+    Returns a dict with 'ece' (scalar) and 'bins' (list of per-bin stats).
+    """
+    if len(y_true) != len(y_prob):
+        raise ValueError("y_true and y_prob must have the same length.")
+    if n_bins < 2:
+        raise ValueError("n_bins must be >= 2.")
+
+    y_true = np.asarray(y_true)
+    y_prob = np.asarray(y_prob)
+    bin_edges = np.linspace(0.0, 1.0, n_bins + 1)
+    bins = []
+    total = len(y_true)
+
+    for i, (lo, hi) in enumerate(zip(bin_edges[:-1], bin_edges[1:])):
+        # include right endpoint in the last bin to capture prob==1.0
+        if i == n_bins - 1:
+            mask = (y_prob >= lo) & (y_prob <= hi)
+        else:
+            mask = (y_prob >= lo) & (y_prob < hi)
+        count = int(mask.sum())
+        if count == 0:
+            continue
+        accuracy = float(y_true[mask].mean())
+        confidence = float(y_prob[mask].mean())
+        bins.append({
+            "bin_lower": round(float(lo), 4),
+            "bin_upper": round(float(hi), 4),
+            "accuracy": round(accuracy, 4),
+            "confidence": round(confidence, 4),
+            "count": count,
+        })
+
+    ece = sum(abs(b["accuracy"] - b["confidence"]) * b["count"] for b in bins) / total
+    return {"ece": round(float(ece), 4), "bins": bins}
+
+
+# ── Decision Curve Analysis ───────────────────────────────────────────────────
+
+
+def decision_curve_analysis(
+    y_true: np.ndarray,
+    y_prob: np.ndarray,
+    thresholds: np.ndarray | None = None,
+) -> dict:
+    """Net benefit analysis at each decision threshold.
+
+    Net benefit = TPR * prev - FPR * (1-prev) * pt/(1-pt)
+    where pt is the threshold probability.
+
+    Returns arrays for 'thresholds', 'net_benefit', 'treat_all', 'treat_none'.
+    """
+    y_true = np.asarray(y_true)
+    y_prob = np.asarray(y_prob)
+    if thresholds is None:
+        thresholds = np.linspace(0.01, 0.99, 99)
+
+    prevalence = float(y_true.mean())
+    n = len(y_true)
+    net_benefit = np.zeros(len(thresholds))
+    treat_all = np.zeros(len(thresholds))
+
+    for i, pt in enumerate(thresholds):
+        y_pred = (y_prob >= pt).astype(int)
+        tp = int(((y_pred == 1) & (y_true == 1)).sum())
+        fp = int(((y_pred == 1) & (y_true == 0)).sum())
+        tpr = tp / n
+        fpr = fp / n
+        odds = pt / (1.0 - pt)
+        net_benefit[i] = tpr - fpr * odds
+        treat_all[i] = prevalence - (1.0 - prevalence) * odds
+
+    # Clip extremes so charts stay readable
+    net_benefit = np.clip(net_benefit, -0.05, None)
+    treat_all = np.clip(treat_all, -0.05, None)
+    treat_none = np.zeros(len(thresholds))
+
+    return {
+        "thresholds": thresholds,
+        "net_benefit": net_benefit,
+        "treat_all": treat_all,
+        "treat_none": treat_none,
+    }
+
+
+# ── Metrics I/O ───────────────────────────────────────────────────────────────
+
+
 def save_metrics_csv(metrics: list | dict | pd.DataFrame, path: str | Path) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
