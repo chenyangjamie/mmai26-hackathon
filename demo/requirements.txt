@@ -9,3 +9,5 @@ joblib>=1.3
 scipy>=1.12
 torch>=2.0
 pykale>=0.2.0
+shap>=0.44
+git 

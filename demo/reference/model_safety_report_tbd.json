@@ -34,16 +34,16 @@
         "age_75_plus": 0.698
       },
       "deployment_questions": {
-        "q1_miss_rate": "",
-        "q2_alert_precision": "",
-        "q3_clearance_safety": "",
-        "q4_discrimination": "",
-        "q5_calibration": ""
+        "q1_miss_rate": "Available in the dashboard",
+        "q2_alert_precision": "Available in the dashboard",
+        "q3_clearance_safety": "Available in the dashboard",
+        "q4_discrimination": "Available in the dashboard",
+        "q5_calibration": "Available in the dashboard"
       },
       "failure_analysis": {
-        "who_is_missed": "",
-        "false_alarm_profile": "",
-        "feature_importance_interpretation": "",
+        "who_is_missed": "Available in the dashboard",
+        "false_alarm_profile": "Available in the dashboard",
+        "feature_importance_interpretation": "Available in the dashboard",
         "model_disagreement": ""
       },
       "option_specific": {
@@ -52,7 +52,7 @@
         "content": ""
       },
       "explainability": {
-        "output_type": "",
+        "output_type": "Feature importance, SHAP values, Patient-level risk explanation, all available in the dashboard",
         "description": ""
       },
       "failure_catalogue": [
@@ -86,16 +86,16 @@
         "age_75_plus": 0.76
       },
       "deployment_questions": {
-        "q1_miss_rate": "",
-        "q2_alert_precision": "",
-        "q3_clearance_safety": "",
-        "q4_discrimination": "",
-        "q5_calibration": ""
+        "q1_miss_rate": "Available in the dashboard",
+        "q2_alert_precision": "Available in the dashboard",
+        "q3_clearance_safety": "Available in the dashboard",
+        "q4_discrimination": "Available in the dashboard",
+        "q5_calibration": "Available in the dashboard"
       },
       "failure_analysis": {
-        "who_is_missed": "",
-        "false_alarm_profile": "",
-        "feature_importance_interpretation": "",
+        "who_is_missed": "Available in the dashboard",
+        "false_alarm_profile": "Available in the dashboard",
+        "feature_importance_interpretation": "Available in the dashboard",
         "model_disagreement": ""
       },
       "option_specific": {
@@ -104,7 +104,7 @@
         "content": ""
       },
       "explainability": {
-        "output_type": "",
+        "output_type": "Available in the dashboard",
         "description": ""
       },
       "failure_catalogue": [
@@ -138,16 +138,16 @@
         "age_75_plus": 0.734
       },
       "deployment_questions": {
-        "q1_miss_rate": "",
-        "q2_alert_precision": "",
-        "q3_clearance_safety": "",
-        "q4_discrimination": "",
-        "q5_calibration": ""
+        "q1_miss_rate": "Available in the dashboard",
+        "q2_alert_precision": "Available in the dashboard",
+        "q3_clearance_safety": "Available in the dashboard",
+        "q4_discrimination": "Available in the dashboard",
+        "q5_calibration": "Available in the dashboard"
       },
       "failure_analysis": {
-        "who_is_missed": "",
-        "false_alarm_profile": "",
-        "feature_importance_interpretation": "",
+        "who_is_missed": "Available in the dashboard",
+        "false_alarm_profile": "Available in the dashboard",
+        "feature_importance_interpretation": "Available in the dashboard",
         "model_disagreement": ""
       },
       "option_specific": {
@@ -156,7 +156,7 @@
         "content": ""
       },
       "explainability": {
-        "output_type": "",
+        "output_type": "Available in the dashboard",
         "description": ""
       },
       "failure_catalogue": [

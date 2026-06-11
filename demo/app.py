@@ -312,6 +312,281 @@ def _rubric_score(metrics: dict, subgroup_df: pd.DataFrame | None) -> dict:
 
 # ── Tab 1 — Model Performance ─────────────────────────────────────────────────
 
+# ── View 0: Live ICU Early Warning Monitor (presentation layer over Model B) ──
+
+_MONITOR_CSS = """
+<style>
+.mon-head{ display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:.4rem; margin:.2rem 0 .9rem; }
+.mon-title{ font-family:'Sora',sans-serif; font-weight:700; font-size:1.12rem; letter-spacing:.10em; color:#F4F8FC; }
+.mon-sub{ font-family:'Inter',sans-serif; font-size:.82rem; color:var(--ink-soft); }
+.mon-clock{ font-family:'IBM Plex Mono',monospace; font-size:.74rem; letter-spacing:.10em; color:var(--ink-soft); }
+
+.mon-kpis{ display:grid; grid-template-columns:repeat(5,1fr); gap:.7rem; margin-bottom:1.1rem; }
+.mon-kpi{
+  position:relative; border-radius:14px; padding:.9rem 1.05rem .85rem; text-align:left; overflow:hidden;
+  border:1px solid transparent;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--mc,#8694A7) 7%, rgba(13,20,34,.85)) 0%, rgba(10,16,28,.9) 55%) padding-box,
+    linear-gradient(180deg, color-mix(in srgb, var(--mc,#8694A7) 55%, transparent) 0%, rgba(148,163,184,.12) 45%, rgba(148,163,184,.08) 100%) border-box;
+  box-shadow:0 1px 0 rgba(255,255,255,.04) inset, 0 12px 30px -18px rgba(2,6,16,.85);
+  transition:transform .18s ease, box-shadow .18s ease;
+}
+.mon-kpi:hover{ transform:translateY(-2px); box-shadow:0 16px 38px -18px rgba(2,6,16,.95), 0 0 26px -14px var(--mg, transparent); }
+.mon-kpi__v{ font-family:'Sora',sans-serif; font-weight:700; font-size:1.55rem; color:#F4F8FC; line-height:1.05; font-variant-numeric:tabular-nums; }
+.mon-kpi__l{
+  font-family:'Inter',sans-serif; font-weight:600; font-size:.68rem; letter-spacing:.05em;
+  color:color-mix(in srgb, var(--mc,#8694A7) 80%, #FFFFFF 20%); margin-top:.22rem;
+}
+.mon-kpi__bar{ margin-top:.55rem; height:3px; border-radius:3px; background:rgba(148,163,184,.14); overflow:hidden; }
+.mon-kpi__bar span{ display:block; height:100%; width:var(--mw,100%); border-radius:3px; background:linear-gradient(90deg, var(--mc,#8694A7), color-mix(in srgb, var(--mc,#8694A7) 55%, transparent)); }
+
+.mon-card{
+  position:relative; border-radius:14px; padding:.85rem 1.1rem .8rem 1.25rem; margin-bottom:.65rem; overflow:hidden;
+  border:1px solid transparent;
+  background:linear-gradient(rgba(15,22,38,.85), rgba(11,17,30,.9)) padding-box,
+             linear-gradient(160deg, var(--ck,#3D4A5C40) 0%, rgba(148,163,184,.10) 55%, rgba(148,163,184,.06) 100%) border-box;
+  box-shadow:0 1px 0 rgba(255,255,255,.03) inset, 0 10px 26px -16px rgba(2,6,16,.85);
+}
+.mon-card::before{ content:""; position:absolute; left:0; top:10%; bottom:10%; width:3px; border-radius:3px; background:var(--cb,#3D4A5C); opacity:.85; }
+.mon-card__row{ display:flex; align-items:baseline; gap:.7rem; flex-wrap:wrap; }
+.mon-badge{
+  font-family:'Inter',sans-serif; font-weight:600; font-size:.66rem; letter-spacing:.05em;
+  padding:.16rem .52rem; border-radius:6px;
+  color:var(--cb,#8694A7); border:1px solid var(--cb,#8694A7); background:transparent; opacity:.9;
+}
+.mon-id{ font-family:'Sora',sans-serif; font-weight:700; font-size:1.02rem; color:#F4F8FC; }
+.mon-meta{ font-family:'Inter',sans-serif; font-size:.80rem; color:var(--ink-soft); }
+.mon-risk{ margin-left:auto; text-align:right; }
+.mon-risk__v{ font-family:'Sora',sans-serif; font-weight:700; font-size:1.32rem; color:#F4F8FC; line-height:1; font-variant-numeric:tabular-nums; }
+.mon-risk__l{ font-family:'Inter',sans-serif; font-size:.62rem; letter-spacing:.08em; color:var(--ink-soft); }
+.mon-line{ font-family:'Inter',sans-serif; font-size:.82rem; color:var(--ink-2); margin-top:.35rem; }
+.mon-flag{ font-family:'Inter',sans-serif; font-size:.78rem; color:#C9A36A; margin-top:.22rem; }
+.mon-flag--red{ color:#D98C86; }
+.mon-empty{ font-family:'Inter',sans-serif; font-size:.82rem; color:var(--ink-soft); text-align:center; padding:2.2rem 0; }
+.mon-panel-title{ font-family:'Sora',sans-serif; font-weight:600; font-size:.80rem; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-soft); margin:.3rem 0 .6rem; }
+</style>
+"""
+
+_TIERS = [
+    ("CRITICAL", 0.85, "#F2716A", "rgba(242,113,106,.45)"),
+    ("HIGH",     0.65, "#FFB36B", "rgba(255,179,107,.40)"),
+    ("MEDIUM",   0.45, "#EAD06B", "rgba(234,208,107,.35)"),
+    ("LOW",      0.00, "#4ADE80", "rgba(74,222,128,.35)"),
+]
+
+
+def _mon_tier(p: float) -> tuple[str, str, str]:
+    for name, thr, col, glow in _TIERS:
+        if p >= thr:
+            return name, col, glow
+    return "LOW", "#4ADE80", "rgba(74,222,128,.35)"
+
+
+def _mon_flags(row) -> list[tuple[str, bool]]:
+    """(flag text, is_red). Derived from existing dataset fields only."""
+    flags = []
+    if int(row.get("has_notes", 1)) == 0:
+        flags.append(("⚠ No clinical notes recorded · MNAR risk elevation", True))
+    if int(row.get("blood_loss_missing", 0)) == 1:
+        flags.append(("⚠ Blood loss unmeasured", False))
+    lac = row.get("icu_lactate")
+    if pd.notna(lac) and float(lac) >= 2.0:
+        flags.append((f"⚠ Lactate {float(lac):.1f} elevated", True))
+    bil = row.get("icu_bilirubin")
+    if pd.notna(bil) and float(bil) >= 1.9:
+        flags.append((f"⚠ Bilirubin {float(bil):.1f} elevated", False))
+    sofa = row.get("sofa_score")
+    if pd.notna(sofa) and float(sofa) >= 8:
+        flags.append((f"⚠ SOFA {int(sofa)} · high organ failure burden", True))
+    return flags
+
+
+def _mon_board_df(result: dict):
+    df = result["test_df"].copy()
+    df["risk"] = result["y_prob_b"]
+    df = df.sort_values("risk", ascending=False).reset_index(drop=True)
+    df["tier"] = df["risk"].apply(lambda p: _mon_tier(float(p))[0])
+    return df
+
+
+def _mon_patient_summary(row) -> str:
+    tier, _, _ = _mon_tier(float(row["risk"]))
+    flags = _mon_flags(row)
+    flag_txt = "; ".join(f[0].lstrip("⚠ ") for f in flags) if flags else "no active data-quality flags"
+    return (
+        f"**{row['patient_id']}** — age {int(row['age'])}, {row['surgery_type']} surgery, "
+        f"{row.get('admission_urgency','?')} admission. Model B risk **{float(row['risk'])*100:.0f}%** ({tier}). "
+        f"SOFA {int(row['sofa_score']) if pd.notna(row['sofa_score']) else '?'}; "
+        f"lactate {float(row['icu_lactate']):.1f}" + (f"; bilirubin {float(row['icu_bilirubin']):.1f}" if pd.notna(row.get('icu_bilirubin')) else "") + ". "
+        f"Flags: {flag_txt}. Clinician review required before acting."
+    )
+
+
+def _mon_assistant_reply(query: str, board) -> str:
+    """Rule-based clinical assistant. No external LLM; honest fallback logic."""
+    q = (query or "").strip().lower()
+    if not q:
+        return "Ask e.g. *Who needs attention?* or *Summarise P1940*."
+    import re as _re
+    pid = _re.search(r"p\s?(\d{1,5})", q)
+    if pid:
+        pid_str_candidates = {f"P{pid.group(1)}", f"P{int(pid.group(1)):04d}"}
+        hit = board[board["patient_id"].astype(str).isin(pid_str_candidates)]
+        if len(hit):
+            return _mon_patient_summary(hit.iloc[0])
+        return f"No patient matching {' / '.join(sorted(pid_str_candidates))} on the current board."
+    if any(k in q for k in ["attention", "worst", "critical", "priorit", "first", "top"]):
+        top = board.head(5)
+        lines = [f"Top {len(top)} by Model B risk:"]
+        for _, r in top.iterrows():
+            fl = _mon_flags(r)
+            lines.append(f"- **{r['patient_id']}** {float(r['risk'])*100:.0f}% ({r['surgery_type']}, age {int(r['age'])})"
+                         + (f" — {fl[0][0].lstrip('⚠ ')}" if fl else ""))
+        return "\n".join(lines)
+    if any(k in q for k in ["briefing", "summary", "overview", "morning"]):
+        return _mon_briefing(board)
+    if "mnar" in q or "notes" in q:
+        n = int((board["has_notes"] == 0).sum())
+        crit = int(((board["has_notes"] == 0) & (board["tier"] == "CRITICAL")).sum())
+        return (f"{n} of {len(board)} patients have **no clinical notes** (MNAR). "
+                f"{crit} of them are currently CRITICAL — the model may *underestimate* these patients; prioritise manual review.")
+    return ("Rule-based assistant. Try: *Who needs attention?* · *Summarise P1940* · "
+            "*Morning briefing* · *How many MNAR patients?*")
+
+
+def _mon_briefing(board) -> str:
+    counts = board["tier"].value_counts()
+    crit = board[board["tier"] == "CRITICAL"]
+    no_notes_crit = int((crit["has_notes"] == 0).sum())
+    lines = [
+        f"**Morning briefing** — {len(board)} patients on the board: "
+        f"{int(counts.get('CRITICAL',0))} critical, {int(counts.get('HIGH',0))} high, "
+        f"{int(counts.get('MEDIUM',0))} medium, {int(counts.get('LOW',0))} low.",
+        f"{no_notes_crit} critical patients have **no clinical notes** (MNAR) — model risk may be understated for them.",
+        "Immediate attention:",
+    ]
+    for _, r in crit.head(3).iterrows():
+        fl = _mon_flags(r)
+        lines.append(f"- **{r['patient_id']}** {float(r['risk'])*100:.0f}% — {r['surgery_type']}, age {int(r['age'])}"
+                     + (f"; {fl[0][0].lstrip('⚠ ')}" if fl else ""))
+    lines.append("All outputs are decision support only — clinician review required before acting.")
+    return "\n".join(lines)
+
+
+def _tab_monitor(st, result: dict) -> None:
+    from datetime import datetime
+
+    st.markdown(_MONITOR_CSS, unsafe_allow_html=True)
+    board = _mon_board_df(result)
+
+    now = datetime.now().strftime("%H:%M · %d %b %Y")
+    st.markdown(
+        f"""<div class="mon-head">
+              <div><span class="mon-title">ICU EARLY WARNING MONITOR</span><br>
+              <span class="mon-sub">Model B (LightGBM) predictions · Clinician review required before acting</span></div>
+              <div class="mon-clock">{now}</div>
+            </div>""",
+        unsafe_allow_html=True,
+    )
+
+    counts = board["tier"].value_counts()
+    kpis = [
+        ("TOTAL PATIENTS", len(board), "#7FB4E8", "rgba(127,180,232,.35)"),
+        ("CRITICAL", int(counts.get("CRITICAL", 0)), "#F2716A", "rgba(242,113,106,.5)"),
+        ("HIGH", int(counts.get("HIGH", 0)), "#FFB36B", "rgba(255,179,107,.45)"),
+        ("MEDIUM", int(counts.get("MEDIUM", 0)), "#EAD06B", "rgba(234,208,107,.4)"),
+        ("LOW", int(counts.get("LOW", 0)), "#4ADE80", "rgba(74,222,128,.4)"),
+    ]
+    total = max(1, len(board))
+    cells = "".join(
+        f'<div class="mon-kpi" style="--mc:{c};--mg:{g};--mw:{(v/total*100) if l != "TOTAL PATIENTS" else 100:.1f}%">'
+        f'<div class="mon-kpi__v">{v}</div><div class="mon-kpi__l">{l.title()}</div>'
+        f'<div class="mon-kpi__bar"><span></span></div></div>'
+        for l, v, c, g in kpis
+    )
+    st.markdown(f'<div class="mon-kpis">{cells}</div>', unsafe_allow_html=True)
+
+    left, right = st.columns([3, 2], gap="large")
+
+    with left:
+        st.markdown('<div class="mon-panel-title">Patient priority board</div>', unsafe_allow_html=True)
+        f1, f2, f3 = st.columns([1.2, 1.6, 0.9])
+        with f1:
+            tier_pick = st.selectbox("Risk level", ["All", "CRITICAL", "HIGH", "MEDIUM", "LOW"], key="mon_tier")
+        with f2:
+            pid_q = st.text_input("Search patient ID", placeholder="e.g. P1940", key="mon_pid")
+        view = board
+        if tier_pick != "All":
+            view = view[view["tier"] == tier_pick]
+        if pid_q.strip():
+            view = view[view["patient_id"].astype(str).str.contains(pid_q.strip(), case=False)]
+        per_page = 20
+        n_pages = max(1, (len(view) + per_page - 1) // per_page)
+        with f3:
+            page = st.number_input("Page", min_value=1, max_value=n_pages, value=1, key="mon_page")
+        st.caption(f"Showing {min(per_page,(len(view)-(page-1)*per_page)) if len(view) else 0} of {len(view)} patients · Page {page} / {n_pages}")
+
+        chunk = view.iloc[(page - 1) * per_page : page * per_page]
+        if not len(chunk):
+            st.markdown('<div class="mon-empty">No patients match the current filters.</div>', unsafe_allow_html=True)
+        for _, r in chunk.iterrows():
+            tier, col, glow = _mon_tier(float(r["risk"]))
+            flags = _mon_flags(r)
+            flag_html = "".join(
+                f'<div class="mon-flag{" mon-flag--red" if red else ""}">{txt}</div>' for txt, red in flags[:3]
+            )
+            reasons = []
+            if int(r.get("has_notes", 1)) == 0:
+                reasons.append("No clinical notes recorded (elevated MNAR risk)")
+            if int(r.get("blood_loss_missing", 0)) == 1:
+                reasons.append("Blood loss unmeasured (emergency indicator)")
+            if not reasons and pd.notna(r.get("icu_lactate")) and float(r["icu_lactate"]) >= 2.0:
+                reasons.append(f"icu_lactate {float(r['icu_lactate']):.1f} (elevated)")
+            reason_line = " · ".join(reasons[:2])
+            st.markdown(
+                f"""<div class="mon-card" style="--ck:{col}66;--cb:{col};--cg:{glow}">
+                      <div class="mon-card__row">
+                        <span class="mon-badge">{tier}</span>
+                        <span class="mon-id">{r['patient_id']}</span>
+                        <span class="mon-meta">Age {int(r['age'])} · {r['surgery_type']}</span>
+                        <span class="mon-risk"><span class="mon-risk__v">{float(r['risk'])*100:.0f}%</span><br>
+                        <span class="mon-risk__l">RISK</span></span>
+                      </div>
+                      {f'<div class="mon-line">{reason_line}</div>' if reason_line else ''}
+                      {flag_html}
+                    </div>""",
+                unsafe_allow_html=True,
+            )
+            if st.button("Details", key=f"mon_det_{r['patient_id']}"):
+                st.session_state["mon_selected"] = str(r["patient_id"])
+
+    with right:
+        st.markdown('<div class="mon-panel-title">Patient details</div>', unsafe_allow_html=True)
+        sel = st.session_state.get("mon_selected")
+        if sel:
+            hit = board[board["patient_id"].astype(str) == sel]
+            if len(hit):
+                st.markdown(_mon_patient_summary(hit.iloc[0]))
+            else:
+                st.markdown('<div class="mon-empty">Selected patient not on current board.</div>', unsafe_allow_html=True)
+        else:
+            st.markdown('<div class="mon-empty">Select a patient from the board<br>to view details here</div>', unsafe_allow_html=True)
+
+        st.markdown("---")
+        st.markdown('<div class="mon-panel-title">AI clinical assistant</div>', unsafe_allow_html=True)
+        st.caption("LLM: rule-based fallback · runs locally on board data")
+        if st.button("Morning briefing", key="mon_brief", use_container_width=True):
+            st.session_state["mon_chat"] = _mon_briefing(board)
+        q = st.text_input("Ask about your patients", placeholder="'Who needs attention?' or 'Summarise P1940'", key="mon_q")
+        if q:
+            st.session_state["mon_chat"] = _mon_assistant_reply(q, board)
+        reply = st.session_state.get("mon_chat")
+        if reply:
+            st.markdown(reply)
+        else:
+            st.markdown('<div class="mon-empty">No conversation yet.<br>Ask a question above.</div>', unsafe_allow_html=True)
+
+
 def _tab_performance(st, result: dict) -> None:
     import plotly.graph_objects as go
 
@@ -1335,12 +1610,436 @@ def _submission_form(st, result: dict, rubric_a: dict | None, rubric_b: dict | N
 
 # ── Streamlit main ────────────────────────────────────────────────────────────
 
+_PITCH_CSS = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@500;600;700;800&family=IBM+Plex+Mono:wght@500;600&display=swap');
+
+:root{
+  --bg:#0A0F1A; --bg-2:#0D1422;
+  --surface:rgba(17,26,43,.72); --surface-solid:#111A2B; --surface-2:#15203420;
+  --glass-edge:rgba(148,163,184,.16); --glass-edge-2:rgba(148,163,184,.26);
+  --ink:#E6EDF5; --ink-2:#B7C2D0; --ink-soft:#8694A7;
+  --teal:#2DD4BF; --teal-deep:#0D9488; --teal-glow:rgba(45,212,191,.35); --teal-dim:rgba(45,212,191,.10);
+  --gold:#E8B454; --gold-dim:rgba(232,180,84,.12);
+  --red:#F2716A; --green:#4ADE80;
+  --r-lg:20px; --r-md:14px; --r-sm:10px;
+  --sh-card:0 1px 0 rgba(255,255,255,.04) inset, 0 10px 30px -16px rgba(2,6,16,.8);
+  --sh-pop:0 0 0 1px var(--glass-edge-2), 0 18px 50px -20px rgba(2,6,16,.9);
+}
+
+/* ── canvas: deep slate with aurora glow ── */
+.stApp{
+  background:
+    radial-gradient(1000px 600px at 85% -10%, rgba(13,148,136,.16) 0%, rgba(13,148,136,0) 55%),
+    radial-gradient(800px 500px at -10% 8%, rgba(56,89,146,.14) 0%, rgba(56,89,146,0) 55%),
+    radial-gradient(700px 700px at 50% 115%, rgba(232,180,84,.05) 0%, rgba(232,180,84,0) 60%),
+    linear-gradient(180deg,#0B1120 0%, var(--bg) 420px) !important;
+}
+[data-testid="stHeader"]{ background:transparent !important; }
+[data-testid="stToolbar"]{ opacity:.25; transition:opacity .2s; }
+[data-testid="stToolbar"]:hover{ opacity:1; }
+.block-container, [data-testid="stMainBlockContainer"]{
+  max-width:100% !important; padding-left:2.4rem !important; padding-right:2.4rem !important;
+  padding-top:1.0rem !important; padding-bottom:4.5rem !important;
+}
+@media (min-width:2200px){
+  .block-container, [data-testid="stMainBlockContainer"]{ max-width:2080px !important; }
+}
+
+/* ── typography ── */
+html, body, .stApp, .stMarkdown, .stMarkdown p, .stMarkdown li, label, .stCaption{
+  font-family:'Inter',system-ui,sans-serif; color:var(--ink);
+}
+.stMarkdown p, .stMarkdown li{ color:var(--ink-2); line-height:1.66; font-size:.95rem; }
+.stCaption, [data-testid="stCaptionContainer"]{ color:var(--ink-soft) !important; }
+h1,h2,h3,h4,h5{ font-family:'Sora','Inter',sans-serif !important; color:var(--ink) !important; letter-spacing:-.015em; }
+h3{ font-size:1.22rem !important; font-weight:700 !important; }
+strong{ color:var(--ink); }
+a{ color:var(--teal) !important; }
+
+/* section heads: monospace kicker with glow tick */
+.stMarkdown h4{
+  position:relative; padding:0 0 .55rem 1.1rem; margin:1.7rem 0 .6rem;
+  font-family:'IBM Plex Mono',monospace !important;
+  font-size:.78rem !important; font-weight:600 !important;
+  letter-spacing:.16em; text-transform:uppercase; color:var(--teal) !important;
+  border-bottom:1px solid var(--glass-edge);
+}
+.stMarkdown h4::before{
+  content:""; position:absolute; left:0; top:.18em; width:3px; height:.9em;
+  background:var(--teal); border-radius:2px; box-shadow:0 0 12px var(--teal-glow);
+}
+
+/* ── hero: slim executive band ── */
+@keyframes ecg-pan { from{ background-position-x:0; } to{ background-position-x:-560px; } }
+@keyframes hero-in { from{ opacity:0; transform:translateY(6px);} to{ opacity:1; transform:none;} }
+.pitch-hero{
+  position:relative; overflow:hidden; border-radius:0; border:none; box-shadow:none;
+  padding:44px 2.4rem 56px; margin:-1.0rem -2.4rem 1.2rem; isolation:isolate;
+  background:
+    radial-gradient(720px 320px at 88% -20%, rgba(45,212,191,.14) 0%, rgba(45,212,191,0) 65%),
+    radial-gradient(520px 260px at 4% 110%, rgba(232,180,84,.07) 0%, rgba(232,180,84,0) 60%),
+    linear-gradient(180deg, rgba(16,28,46,.55) 0%, rgba(13,22,38,.28) 60%, rgba(10,15,26,0) 100%);
+  animation:hero-in .5s ease both;
+}
+.pitch-hero::before{
+  content:""; position:absolute; inset:0; z-index:-1; opacity:.06;
+  background-image:linear-gradient(rgba(148,163,184,.8) 1px, transparent 1px),
+                   linear-gradient(90deg, rgba(148,163,184,.8) 1px, transparent 1px);
+  background-size:36px 36px;
+  -webkit-mask-image:radial-gradient(85% 110% at 70% 0%, black 15%, transparent 78%);
+          mask-image:radial-gradient(85% 110% at 70% 0%, black 15%, transparent 78%);
+}
+.pitch-hero::after{
+  content:""; position:absolute; left:0; right:0; bottom:12px; height:64px; opacity:.32; pointer-events:none;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='560' height='64' viewBox='0 0 560 64'><path d='M0 34 H120 l10 -6 l8 6 l12 -26 l13 44 l11 -32 l8 14 H300 l9 -4 l7 4 l11 -20 l12 38 l10 -28 l7 10 H560' fill='none' stroke='%232DD4BF' stroke-width='1.6' stroke-linejoin='round'/></svg>");
+  background-repeat:repeat-x; background-size:560px 64px;
+  -webkit-mask-image:linear-gradient(90deg, transparent 0%, black 12%, black 88%, transparent 100%);
+          mask-image:linear-gradient(90deg, transparent 0%, black 12%, black 88%, transparent 100%);
+  animation:ecg-pan 16s linear infinite;
+}
+@media (prefers-reduced-motion: reduce){ .pitch-hero::after{ animation:none; } .pitch-hero{ animation:none; } }
+.pitch-hero__eyebrow{
+  display:flex; align-items:center; gap:.65rem;
+  font-family:'IBM Plex Mono',monospace; font-weight:600; font-size:.68rem;
+  letter-spacing:.26em; text-transform:uppercase; color:var(--teal); margin-bottom:.85rem;
+}
+.pitch-hero__eyebrow::before{ content:""; width:28px; height:1px; background:var(--teal); box-shadow:0 0 10px var(--teal-glow); }
+.pitch-hero__title{
+  font-family:'Sora',sans-serif !important; font-weight:800; font-size:2.45rem;
+  line-height:1.04; margin:0; color:#F4F8FC; letter-spacing:-.028em; max-width:22ch;
+}
+.pitch-hero__title em{
+  font-style:normal;
+  background:linear-gradient(92deg,#2DD4BF 0%, #6EE7DA 55%, #A7F3EA 100%);
+  -webkit-background-clip:text; background-clip:text; color:transparent;
+}
+.pitch-hero__sub{
+  margin-top:.85rem; font-size:.98rem; color:#9DB0C5; max-width:68ch; line-height:1.6;
+}
+/* ── hero telemetry strip: one instrument readout, not pills ── */
+.pitch-stats{
+  display:inline-flex; align-items:stretch; margin-top:1.5rem;
+  border-radius:14px; overflow:hidden;
+  border:1px solid rgba(148,163,184,.18);
+  background:linear-gradient(180deg, rgba(13,20,34,.55), rgba(10,16,28,.65));
+  backdrop-filter:blur(8px);
+  box-shadow:0 1px 0 rgba(255,255,255,.05) inset, 0 12px 30px -18px rgba(2,6,16,.8);
+}
+.pitch-stat{
+  position:relative; display:flex; flex-direction:column; gap:.18rem;
+  padding:.72rem 1.25rem .66rem;
+}
+.pitch-stat + .pitch-stat{ border-left:1px solid rgba(148,163,184,.14); }
+.pitch-stat__value{
+  font-family:'Sora',sans-serif; font-weight:700; font-size:1.06rem; letter-spacing:-.01em;
+  color:#F4F8FC; font-variant-numeric:tabular-nums; line-height:1.1;
+}
+.pitch-stat__label{
+  font-family:'IBM Plex Mono',monospace; font-weight:600; font-size:.60rem;
+  letter-spacing:.16em; text-transform:uppercase; color:var(--ink-soft);
+}
+.pitch-stat--accent::before{
+  content:""; position:absolute; left:0; top:18%; bottom:18%; width:2px;
+  background:var(--teal); border-radius:2px; box-shadow:0 0 12px var(--teal-glow);
+}
+.pitch-stat--accent .pitch-stat__value{ color:#5EEAD4; }
+.pitch-stat--accent .pitch-stat__label{ color:rgba(94,234,212,.75); }
+.pitch-stat--gold .pitch-stat__value{ color:var(--gold); font-size:.92rem; padding-top:.14rem; }
+.pitch-stat--gold .pitch-stat__label{ color:rgba(232,180,84,.65); }
+
+/* ── metric cards: gradient-keyline glass ── */
+[data-testid="stMetric"]{
+  position:relative; border-radius:16px; padding:17px 19px 15px;
+  border:1px solid transparent;
+  background:
+    linear-gradient(rgba(17,26,43,.82), rgba(13,20,34,.88)) padding-box,
+    linear-gradient(155deg, rgba(45,212,191,.55) 0%, rgba(148,163,184,.14) 38%, rgba(148,163,184,.10) 62%, rgba(232,180,84,.30) 100%) border-box;
+  box-shadow:0 1px 0 rgba(255,255,255,.05) inset, 0 14px 34px -18px rgba(2,6,16,.85);
+  backdrop-filter:blur(12px);
+  transition:box-shadow .22s ease, transform .22s ease, background .22s ease;
+  overflow:hidden;
+}
+[data-testid="stMetric"]::after{ /* top sheen */
+  content:""; position:absolute; left:8%; right:8%; top:0; height:1px;
+  background:linear-gradient(90deg, transparent, rgba(255,255,255,.35), transparent);
+}
+[data-testid="stMetric"]:hover{
+  transform:translateY(-3px);
+  background:
+    linear-gradient(rgba(19,29,48,.88), rgba(15,23,40,.92)) padding-box,
+    linear-gradient(155deg, rgba(45,212,191,.9) 0%, rgba(94,234,212,.35) 40%, rgba(148,163,184,.15) 65%, rgba(232,180,84,.55) 100%) border-box;
+  box-shadow:0 1px 0 rgba(255,255,255,.07) inset, 0 22px 50px -20px rgba(2,6,16,.95), 0 0 34px -10px var(--teal-glow);
+}
+[data-testid="stMetric"]::before{
+  content:""; position:absolute; left:18px; top:0; width:30px; height:2px;
+  background:linear-gradient(90deg,var(--teal),transparent); border-radius:2px; z-index:1;
+}
+[data-testid="stMetricValue"]{
+  font-family:'Sora',sans-serif; font-weight:700; font-variant-numeric:tabular-nums;
+  letter-spacing:-.02em; color:#F4F8FC !important;
+}
+[data-testid="stMetricLabel"]{
+  color:var(--ink-soft) !important; font-family:'IBM Plex Mono',monospace;
+  font-weight:600; font-size:.70rem !important; letter-spacing:.12em; text-transform:uppercase;
+}
+
+/* ── tabs: numbered chapter bar, hugs content ── */
+.stTabs [data-baseweb="tab-list"]{
+  gap:2px; border-radius:16px; padding:6px; flex-wrap:wrap;
+  width:fit-content; max-width:100%;
+  position:sticky; top:8px; z-index:50;
+  counter-reset:viewnum;
+  border:1px solid transparent;
+  background:
+    linear-gradient(rgba(13,20,34,.92), rgba(11,17,30,.94)) padding-box,
+    linear-gradient(140deg, rgba(45,212,191,.45) 0%, rgba(148,163,184,.14) 30%, rgba(148,163,184,.10) 70%, rgba(232,180,84,.28) 100%) border-box;
+  box-shadow:0 1px 0 rgba(255,255,255,.05) inset, 0 16px 40px -18px rgba(2,6,16,.9);
+  backdrop-filter:blur(14px);
+}
+.stTabs [data-baseweb="tab"]{
+  font-family:'Sora',sans-serif; font-weight:600; font-size:.86rem; color:var(--ink-soft);
+  padding:9px 16px 9px 13px; border-radius:11px; transition:all .16s ease;
+  display:flex; align-items:center;
+}
+.stTabs [data-baseweb="tab"]::before{
+  font-family:'IBM Plex Mono',monospace; font-weight:600; font-size:.66rem;
+  letter-spacing:.06em; color:var(--teal); opacity:.55; margin-right:.55rem;
+  transform:translateY(1px); transition:all .16s ease;
+}
+.stTabs [data-baseweb="tab"]:not(:first-child)::before{
+  counter-increment:viewnum; content:"0" counter(viewnum);
+}
+@keyframes live-pulse{ 0%,100%{opacity:.5;} 50%{opacity:1;} }
+.stTabs [data-baseweb="tab"]:first-child::before{
+  content:"●"; color:#F2716A; font-size:.6rem; animation:live-pulse 2.2s ease-in-out infinite;
+}
+.stTabs [data-baseweb="tab"]:last-child::before{ content:"⇪"; font-size:.74rem; } /* Submission: not a view */
+.stTabs [data-baseweb="tab"]:hover{ background:var(--teal-dim); color:var(--teal); }
+.stTabs [data-baseweb="tab"]:hover::before{ opacity:1; }
+.stTabs [aria-selected="true"]{
+  color:#EAFBF8 !important;
+  background:linear-gradient(180deg, rgba(45,212,191,.16) 0%, rgba(13,148,136,.22) 100%) !important;
+  box-shadow:0 0 0 1px rgba(45,212,191,.5) inset, 0 0 24px -8px var(--teal-glow);
+}
+.stTabs [aria-selected="true"]::before{ opacity:1; color:#5EEAD4; }
+.stTabs [data-baseweb="tab-highlight"], .stTabs [data-baseweb="tab-border"]{ display:none !important; }
+.stTabs [data-baseweb="tab-panel"]{ padding-top:1.25rem; }
+
+/* ── buttons ── */
+.stButton>button, .stDownloadButton>button{
+  border-radius:11px !important; font-family:'Sora',sans-serif !important; font-weight:600 !important;
+  background:rgba(148,163,184,.07) !important; color:var(--ink) !important;
+  border:1px solid var(--glass-edge-2) !important; box-shadow:none !important;
+  transition:all .16s ease;
+}
+.stButton>button:hover, .stDownloadButton>button:hover{
+  border-color:rgba(45,212,191,.5) !important; color:var(--teal) !important;
+  box-shadow:0 0 18px -6px var(--teal-glow) !important; transform:translateY(-1px);
+}
+button[kind="primary"], [data-testid="stBaseButton-primary"], .stFormSubmitButton>button{
+  background:linear-gradient(120deg,#0D9488 0%, #2DD4BF 100%) !important;
+  border:1px solid rgba(45,212,191,.6) !important; color:#06302F !important;
+  box-shadow:0 8px 26px -8px var(--teal-glow) !important;
+}
+button[kind="primary"]:hover, [data-testid="stBaseButton-primary"]:hover, .stFormSubmitButton>button:hover{
+  filter:brightness(1.08); transform:translateY(-1px);
+}
+
+/* ── tables, expanders, inputs, alerts: gradient-keyline glass ── */
+[data-testid="stDataFrame"], [data-testid="stTable"]{
+  border-radius:16px; overflow:hidden;
+  border:1px solid transparent;
+  background:
+    linear-gradient(var(--surface-solid), var(--surface-solid)) padding-box,
+    linear-gradient(160deg, rgba(45,212,191,.35) 0%, rgba(148,163,184,.13) 35%, rgba(148,163,184,.10) 70%, rgba(232,180,84,.20) 100%) border-box;
+  box-shadow:0 1px 0 rgba(255,255,255,.04) inset, 0 14px 36px -20px rgba(2,6,16,.9);
+  transition:background .22s ease, box-shadow .22s ease;
+}
+[data-testid="stDataFrame"]:hover, [data-testid="stTable"]:hover{
+  background:
+    linear-gradient(var(--surface-solid), var(--surface-solid)) padding-box,
+    linear-gradient(160deg, rgba(45,212,191,.7) 0%, rgba(148,163,184,.15) 40%, rgba(232,180,84,.4) 100%) border-box;
+  box-shadow:0 18px 44px -22px rgba(2,6,16,.95), 0 0 28px -12px var(--teal-glow);
+}
+[data-testid="stDataFrame"] *{ font-variant-numeric:tabular-nums; }
+[data-testid="stExpander"]{
+  border-radius:16px !important; overflow:hidden; backdrop-filter:blur(10px);
+  border:1px solid transparent !important;
+  background:
+    linear-gradient(rgba(17,26,43,.78), rgba(13,20,34,.86)) padding-box,
+    linear-gradient(160deg, rgba(45,212,191,.30) 0%, rgba(148,163,184,.13) 40%, rgba(232,180,84,.18) 100%) border-box !important;
+  box-shadow:0 1px 0 rgba(255,255,255,.04) inset, 0 12px 32px -18px rgba(2,6,16,.85);
+  transition:background .22s ease, box-shadow .22s ease;
+}
+[data-testid="stExpander"]:hover{
+  background:
+    linear-gradient(rgba(19,29,48,.84), rgba(15,23,40,.9)) padding-box,
+    linear-gradient(160deg, rgba(45,212,191,.65) 0%, rgba(148,163,184,.15) 45%, rgba(232,180,84,.4) 100%) border-box !important;
+  box-shadow:0 16px 40px -20px rgba(2,6,16,.95), 0 0 26px -12px var(--teal-glow);
+}
+[data-testid="stExpander"] summary{ font-family:'Sora',sans-serif; font-weight:600; color:var(--ink-2); }
+[data-testid="stExpander"] summary:hover{ color:var(--teal); }
+.stTextInput input, .stTextArea textarea, .stSelectbox [data-baseweb="select"]>div, .stNumberInput input{
+  background:rgba(10,15,26,.6) !important; border-radius:12px !important;
+  border:1px solid var(--glass-edge-2) !important; color:var(--ink) !important;
+  transition:border-color .18s ease, box-shadow .18s ease;
+}
+.stTextInput input:focus, .stTextArea textarea:focus{
+  border-color:var(--teal) !important; box-shadow:0 0 0 3px rgba(45,212,191,.18), 0 0 20px -8px var(--teal-glow) !important;
+}
+.stSlider [data-baseweb="slider"] div[role="slider"]{ box-shadow:0 0 0 5px rgba(45,212,191,.20), 0 0 14px var(--teal-glow); }
+[data-testid="stAlert"]{
+  border-radius:16px !important; backdrop-filter:blur(10px);
+  border:1px solid transparent !important;
+  background:
+    linear-gradient(rgba(17,26,43,.85), rgba(13,20,34,.9)) padding-box,
+    linear-gradient(160deg, rgba(45,212,191,.4) 0%, rgba(148,163,184,.14) 45%, rgba(232,180,84,.25) 100%) border-box !important;
+  box-shadow:0 1px 0 rgba(255,255,255,.04) inset, 0 12px 30px -18px rgba(2,6,16,.85);
+}
+/* calm the text: neutral body, white emphasis — colour stays in the keyline only */
+[data-testid="stAlert"] p, [data-testid="stAlert"] li, [data-testid="stAlert"] span,
+[data-testid="stAlert"] div[data-testid="stMarkdownContainer"]{
+  color:var(--ink-2) !important;
+}
+[data-testid="stAlert"] strong, [data-testid="stAlert"] b{ color:#F4F8FC !important; }
+[data-testid="stAlert"] svg{ fill:var(--teal) !important; color:var(--teal) !important; opacity:.8; }
+[data-testid="stAlert"] li::marker{ color:var(--teal); }
+hr{ border:none; border-top:1px solid var(--glass-edge); margin:1.4rem 0; }
+
+/* ── chart frames: gradient-keyline glass ── */
+[data-testid="stPlotlyChart"], [data-testid="stImage"]{
+  position:relative; border-radius:18px; padding:14px 14px 8px; overflow:hidden;
+  border:1px solid transparent;
+  background:
+    linear-gradient(rgba(17,26,43,.78), rgba(13,20,34,.86)) padding-box,
+    linear-gradient(165deg, rgba(45,212,191,.40) 0%, rgba(148,163,184,.13) 30%, rgba(148,163,184,.09) 70%, rgba(232,180,84,.22) 100%) border-box;
+  box-shadow:0 1px 0 rgba(255,255,255,.04) inset, 0 16px 40px -22px rgba(2,6,16,.9);
+  backdrop-filter:blur(10px);
+  transition:box-shadow .22s ease, background .22s ease;
+}
+[data-testid="stPlotlyChart"]::after, [data-testid="stImage"]::after{
+  content:""; position:absolute; left:10%; right:10%; top:0; height:1px;
+  background:linear-gradient(90deg, transparent, rgba(255,255,255,.28), transparent);
+  pointer-events:none;
+}
+[data-testid="stPlotlyChart"]:hover, [data-testid="stImage"]:hover{
+  background:
+    linear-gradient(rgba(19,29,48,.84), rgba(15,23,40,.9)) padding-box,
+    linear-gradient(165deg, rgba(45,212,191,.8) 0%, rgba(94,234,212,.3) 35%, rgba(148,163,184,.14) 70%, rgba(232,180,84,.45) 100%) border-box;
+  box-shadow:0 22px 56px -24px rgba(2,6,16,.95), 0 0 36px -12px var(--teal-glow);
+}
+[data-testid="stImage"] img{ border-radius:10px; }
+
+/* ── footer ── */
+.pitch-footer{
+  margin-top:3.2rem; padding-top:1.2rem; border-top:1px solid var(--glass-edge);
+  display:flex; justify-content:space-between; flex-wrap:wrap; gap:.5rem;
+  font-family:'IBM Plex Mono',monospace; font-size:.68rem; letter-spacing:.10em;
+  color:var(--ink-soft); text-transform:uppercase;
+}
+.pitch-footer b{ color:var(--teal); font-weight:600; }
+</style>
+"""
+
+_PITCH_HERO = """
+<div class="pitch-hero">
+  <div class="pitch-hero__eyebrow">UKOMAIN26 · Clinical Strand · Challenge 1 — AI Readiness</div>
+  <div class="pitch-hero__title">Can you trust an AI <em>in the ICU?</em></div>
+  <div class="pitch-hero__sub">Evidence dashboard for a hospital safety committee — model performance, subgroup equity, explainability, failure modes, and deployment readiness for 24-hour deterioration prediction.</div>
+  <div class="pitch-stats">
+    <div class="pitch-stat pitch-stat--accent">
+      <span class="pitch-stat__value">5</span>
+      <span class="pitch-stat__label">Evidence views</span>
+    </div>
+    <div class="pitch-stat">
+      <span class="pitch-stat__value">5,000</span>
+      <span class="pitch-stat__label">ICU patients</span>
+    </div>
+    <div class="pitch-stat">
+      <span class="pitch-stat__value">3</span>
+      <span class="pitch-stat__label">Candidate models</span>
+    </div>
+    <div class="pitch-stat pitch-stat--gold">
+      <span class="pitch-stat__value">MNAR-aware</span>
+      <span class="pitch-stat__label">Evaluation</span>
+    </div>
+  </div>
+</div>
+"""
+
+_PITCH_FOOTER = """
+<div class="pitch-footer">
+  <span>UKOMAIN26 Hackathon — <b>Clinical Strand</b></span>
+  <span>Evidence prepared for OMAIB safety review</span>
+</div>
+"""
+
+
+def _install_pitch_chart_theme() -> None:
+    """Register brand-matched dark templates for Plotly and matplotlib.
+
+    Presentation only: fonts, colors, gridlines. Never data. Trace properties
+    explicitly set in chart code are preserved by Plotly's template system.
+    """
+    try:
+        import plotly.graph_objects as go
+        import plotly.io as pio
+
+        pio.templates["pitch_dark"] = go.layout.Template(
+            layout=go.Layout(
+                font=dict(family="Inter, system-ui, sans-serif", color="#B7C2D0", size=13),
+                title_font=dict(family="Sora, Inter, sans-serif", color="#E6EDF5", size=16),
+                paper_bgcolor="rgba(0,0,0,0)",
+                plot_bgcolor="rgba(0,0,0,0)",
+                colorway=["#2DD4BF", "#E8B454", "#7C9CE0", "#F2716A", "#8694A7", "#5EEAD4"],
+                xaxis=dict(gridcolor="rgba(148,163,184,.12)", zerolinecolor="rgba(148,163,184,.25)",
+                           linecolor="rgba(148,163,184,.25)", tickcolor="rgba(148,163,184,.25)"),
+                yaxis=dict(gridcolor="rgba(148,163,184,.12)", zerolinecolor="rgba(148,163,184,.25)",
+                           linecolor="rgba(148,163,184,.25)", tickcolor="rgba(148,163,184,.25)"),
+                legend=dict(bgcolor="rgba(13,20,34,.7)", bordercolor="rgba(148,163,184,.16)", borderwidth=1),
+                margin=dict(t=48, r=18, b=42, l=52),
+                hoverlabel=dict(font=dict(family="Inter, sans-serif", size=12),
+                                bgcolor="#0D1422", bordercolor="#2DD4BF"),
+            )
+        )
+        pio.templates.default = "pitch_dark"
+    except Exception:
+        pass  # styling must never break the app
+
+    try:
+        import matplotlib
+        matplotlib.rcParams.update({
+            # Light "readout paper" panels: SHAP hardcodes dark label colors,
+            # so a light figure background guarantees legibility in the dark UI.
+            "figure.facecolor": "#EDF3F9",
+            "savefig.facecolor": "#EDF3F9",
+            "axes.facecolor": "#EDF3F9",
+            "text.color": "#1E293B",
+            "axes.labelcolor": "#334155",
+            "axes.titlecolor": "#0F172A",
+            "xtick.color": "#475569",
+            "ytick.color": "#475569",
+            "axes.edgecolor": "#94A3B8",
+            "grid.color": "#CBD5E1",
+            "font.family": "sans-serif",
+        })
+    except Exception:
+        pass
+
+
+def _inject_pitch_theme(st) -> None:
+    """Inject pitch-ready styling. Presentation only; no data or metrics affected."""
+    _install_pitch_chart_theme()
+    st.markdown(_PITCH_CSS, unsafe_allow_html=True)
+    st.markdown(_PITCH_HERO, unsafe_allow_html=True)
+
+
 def run_streamlit() -> None:
     import streamlit as st
 
-    st.set_page_config(page_title="ICU Deterioration — Evidence Dashboard", layout="wide")
-    st.title("ICU Deterioration Prediction — Evidence Dashboard")
-    st.caption("UKOMAIN26 Hackathon  Clinical Strand  Challenge 1: AI Readiness Decision Support")
+    st.set_page_config(page_title="ICU Deterioration — Evidence Dashboard", layout="wide", page_icon="🫀")
+    _inject_pitch_theme(st)
 
     if not _ensure_models() or not (PROC_DIR / "test.csv").exists():
         st.warning("Models not trained yet.")
@@ -1360,7 +2059,8 @@ def run_streamlit() -> None:
 
     result = st.session_state.result
 
-    t1, t2, t3, t4, t5, t6 = st.tabs([
+    t0, t1, t2, t3, t4, t5, t6 = st.tabs([
+        "Live Monitor",
         "Model Performance",
         "Subgroup Equity",
         "Explainability",
@@ -1371,6 +2071,8 @@ def run_streamlit() -> None:
 
     sg_a_df = sg_b_df = sg_c_df = None
 
+    with t0:
+        _tab_monitor(st, result)
     with t1:
         _tab_performance(st, result)
     with t2:
@@ -1388,6 +2090,8 @@ def run_streamlit() -> None:
         _tab_deployment(st, result, sg_a_df, sg_b_df, sg_c_df)
     with t6:
         _submission_form(st, result, rubric_a, rubric_b, rubric_c)
+
+    st.markdown(_PITCH_FOOTER, unsafe_allow_html=True)
 
 
 # ── entrypoint ────────────────────────────────────────────────────────────────
